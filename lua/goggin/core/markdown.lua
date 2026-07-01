@@ -348,11 +348,23 @@ local function line_change_highlight(line)
         return line == label or line:match("^" .. label .. ":%s*") or line:match("^" .. label .. "%s")
     end
 
-    if line:match("^%s") or starts_with_label("Added") or starts_with_label("Addeded") then
+    if starts_with_label("Added") or starts_with_label("Addeded") then
         return "DiffAdd"
     end
 
-    if line:match("^%s") or starts_with_label("Removed") then
+    if starts_with_label("Removed") then
+        return "DiffDelete"
+    end
+
+    return nil
+end
+
+local function issue_count_highlight(line)
+    if line:match("^%s") then
+        return "DiffAdd"
+    end
+
+    if line:match("^%s") then
         return "DiffDelete"
     end
 
@@ -389,16 +401,18 @@ function M.highlight_line_changes(bufnr)
             in_line_changes = false
         end
 
-        if in_line_changes then
-            local highlight = line_change_highlight(line)
+        local highlight = issue_count_highlight(line)
 
-            if highlight then
-                vim.api.nvim_buf_set_extmark(bufnr, line_changes_ns, index - 1, 0, {
-                    end_col = #line,
-                    hl_group = highlight,
-                    priority = 250,
-                })
-            end
+        if in_line_changes then
+            highlight = highlight or line_change_highlight(line)
+        end
+
+        if highlight then
+            vim.api.nvim_buf_set_extmark(bufnr, line_changes_ns, index - 1, 0, {
+                end_col = #line,
+                hl_group = highlight,
+                priority = 250,
+            })
         end
 
         if line:match("^###%s+Lines Changed%s*$") then
