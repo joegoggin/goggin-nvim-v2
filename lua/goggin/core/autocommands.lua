@@ -49,7 +49,7 @@ vim.api.nvim_create_autocmd("FileType", {
 
 local function open_alpha_dashboard()
     local buf = vim.api.nvim_get_current_buf()
-    if vim.bo[buf].filetype == "yazi" then
+    if vim.bo[buf].filetype == "yazi" or vim.bo[buf].filetype == "leetcode.nvim" then
         return
     end
 
