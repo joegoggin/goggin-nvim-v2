@@ -52,16 +52,35 @@ return {
 
         -- Change the Diagnostic symbols in the sign column (gutter)
         local severity = vim.diagnostic.severity
-
-        vim.diagnostic.config({
-            signs = {
-                text = {
-                    [severity.ERROR] = " ",
-                    [severity.WARN] = " ",
-                    [severity.HINT] = "󰠠 ",
-                    [severity.INFO] = " ",
-                },
+        local mobile_max_columns = 80
+        local diagnostic_signs = {
+            mobile = {
+                [severity.ERROR] = "E ",
+                [severity.WARN] = "W ",
+                [severity.HINT] = "H ",
+                [severity.INFO] = "I ",
             },
+            desktop = {
+                [severity.ERROR] = " ",
+                [severity.WARN] = " ",
+                [severity.HINT] = "󰠠 ",
+                [severity.INFO] = " ",
+            },
+        }
+
+        local function update_diagnostic_signs()
+            vim.diagnostic.config({
+                signs = {
+                    text = vim.o.columns <= mobile_max_columns and diagnostic_signs.mobile or diagnostic_signs.desktop,
+                },
+            })
+        end
+
+        update_diagnostic_signs()
+
+        vim.api.nvim_create_autocmd("VimResized", {
+            group = vim.api.nvim_create_augroup("ResponsiveDiagnosticSigns", { clear = true }),
+            callback = update_diagnostic_signs,
         })
 
         -- suppress banDropTable lint in .down.sql migration files
