@@ -4,42 +4,8 @@ M._colors = nil
 M._theme_name = nil
 
 local home = os.getenv("HOME")
-local theme_dir = home .. "/.config/omarchy/current/theme"
-
--- Simple TOML parser: handles [section.subsection] headers and key = "value" lines
-local function parse_toml(content)
-    local result = {}
-    local current = result
-
-    for line in content:gmatch("[^\r\n]+") do
-        line = line:match("^%s*(.-)%s*$")
-        if line == "" or line:sub(1, 1) == "#" then
-            goto continue
-        end
-
-        local section = line:match("^%[([^%]]+)%]$")
-        if section then
-            current = result
-            for part in section:gmatch("[^%.]+") do
-                part = part:match("^%s*(.-)%s*$")
-                if not current[part] then
-                    current[part] = {}
-                end
-                current = current[part]
-            end
-            goto continue
-        end
-
-        local key, value = line:match('^([%w_]+)%s*=%s*"([^"]*)"')
-        if key and value then
-            current[key] = value
-        end
-
-        ::continue::
-    end
-
-    return result
-end
+local theme_state_dir = home .. "/.local/state/omarchy/current"
+local generated_palette = theme_state_dir .. "/theme/goggin-neovim.lua"
 
 local function read_file(path)
     local f = io.open(path, "r")
@@ -51,99 +17,26 @@ local function read_file(path)
     return content
 end
 
-local function hex_to_rgb(hex)
-    hex = hex:gsub("#", "")
-    return tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16)
-end
-
-local function rgb_to_hex(r, g, b)
-    return string.format(
-        "#%02x%02x%02x",
-        math.max(0, math.min(255, math.floor(r))),
-        math.max(0, math.min(255, math.floor(g))),
-        math.max(0, math.min(255, math.floor(b)))
-    )
-end
-
-local function lighten(hex, amount)
-    local r, g, b = hex_to_rgb(hex)
-    return rgb_to_hex(r + amount, g + amount, b + amount)
-end
-
 local function get_theme_name()
-    local content = read_file(home .. "/.config/omarchy/current/theme.name")
+    local content = read_file(theme_state_dir .. "/theme.name")
     if content then
         return content:match("^%s*(.-)%s*$")
     end
     return nil
 end
 
-local function load_from_colors_toml()
-    local content = read_file(theme_dir .. "/colors.toml")
-    if not content then
+local function load_generated_palette()
+    local chunk = loadfile(generated_palette)
+    if not chunk then
         return nil
     end
 
-    local data = parse_toml(content)
-    if not data.background then
-        return nil
+    local ok, colors = pcall(chunk)
+    if ok and type(colors) == "table" then
+        return colors
     end
 
-    local ansi_names = { "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white" }
-    local colors = {
-        bg = data.background,
-        fg = data.foreground,
-        cursor = data.cursor or data.foreground,
-        cursor_text = data.cursor_text or data.background,
-        selection = data.selection_background or lighten(data.background, 20),
-        selected_text = data.selection_foreground or data.foreground,
-        accent = data.accent or data["color4"] or data.foreground,
-        link = data.accent or data["color4"] or data.foreground,
-        comment = data["color8"] or lighten(data.background, 40),
-    }
-
-    for i, name in ipairs(ansi_names) do
-        colors[name] = data["color" .. (i - 1)] or data.background
-        colors["bright_" .. name] = data["color" .. (i + 7)] or colors[name]
-    end
-
-    return colors
-end
-
-local function load_from_alacritty_toml()
-    local content = read_file(theme_dir .. "/alacritty.toml")
-    if not content then
-        return nil
-    end
-
-    local data = parse_toml(content)
-    local c = data.colors
-    if not c or not c.primary then
-        return nil
-    end
-
-    local bg = c.primary.background or "#1a1b26"
-    local fg = c.primary.foreground or "#a9b1d6"
-
-    local colors = {
-        bg = bg,
-        fg = fg,
-        cursor = (c.cursor and c.cursor.cursor) or fg,
-        cursor_text = (c.cursor and c.cursor.text) or bg,
-        selection = lighten(bg, 20),
-        selected_text = (c.bright and c.bright.green) or fg,
-        accent = (c.normal and c.normal.blue) or fg,
-        link = (c.normal and c.normal.blue) or fg,
-        comment = (c.bright and c.bright.black) or lighten(bg, 40),
-    }
-
-    local ansi_names = { "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white" }
-    for _, name in ipairs(ansi_names) do
-        colors[name] = (c.normal and c.normal[name]) or fg
-        colors["bright_" .. name] = (c.bright and c.bright[name]) or colors[name]
-    end
-
-    return colors
+    return nil
 end
 
 local default_colors = {
@@ -175,7 +68,59 @@ local default_colors = {
 }
 
 local function load_colors()
-    return load_from_colors_toml() or load_from_alacritty_toml() or default_colors
+    return load_generated_palette() or default_colors
+end
+
+local function relative_luminance(hex)
+    if type(hex) ~= "string" then
+        return nil
+    end
+
+    local red, green, blue = hex:match("^#?(%x%x)(%x%x)(%x%x)$")
+    if not red then
+        return nil
+    end
+
+    local function linearize(channel)
+        channel = tonumber(channel, 16) / 255
+        if channel <= 0.04045 then
+            return channel / 12.92
+        end
+        return ((channel + 0.055) / 1.055) ^ 2.4
+    end
+
+    return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
+end
+
+local function contrast_ratio(foreground, background)
+    local foreground_luminance = relative_luminance(foreground)
+    local background_luminance = relative_luminance(background)
+    if not foreground_luminance or not background_luminance then
+        return nil
+    end
+
+    local lighter = math.max(foreground_luminance, background_luminance)
+    local darker = math.min(foreground_luminance, background_luminance)
+    return (lighter + 0.05) / (darker + 0.05)
+end
+
+local function selection_foreground(colors)
+    local selected_text_ratio = contrast_ratio(colors.selected_text, colors.selection)
+    if selected_text_ratio and selected_text_ratio >= 4.5 then
+        return colors.selected_text
+    end
+
+    local best_color = colors.selected_text or colors.fg
+    local best_ratio = selected_text_ratio or 0
+    for _, candidate in ipairs({ colors.black, colors.bright_white, colors.bg, colors.fg }) do
+        local ratio = contrast_ratio(candidate, colors.selection)
+        if ratio and ratio > best_ratio then
+            best_color = candidate
+            best_ratio = ratio
+        end
+    end
+
+    return best_color
 end
 
 local function apply_highlights(colors)
@@ -187,6 +132,7 @@ local function apply_highlights(colors)
     vim.g.colors_name = "omarchy"
 
     local set = vim.api.nvim_set_hl
+    local selected_text = selection_foreground(colors)
 
     -- Editor highlights
     set(0, "Normal", { fg = colors.fg, bg = "None" })
@@ -197,8 +143,8 @@ local function apply_highlights(colors)
     set(0, "ColorColumn", { bg = colors.bright_black })
     set(0, "LineNr", { fg = colors.white })
     set(0, "CursorLineNr", { fg = colors.yellow, bold = true })
-    set(0, "Visual", { fg = colors.selected_text, bg = colors.selection })
-    set(0, "VisualNOS", { fg = colors.selected_text, bg = colors.selection })
+    set(0, "Visual", { fg = selected_text, bg = colors.selection })
+    set(0, "VisualNOS", { fg = selected_text, bg = colors.selection })
     set(0, "Search", { fg = colors.black, bg = colors.yellow })
     set(0, "IncSearch", { fg = colors.black, bg = colors.bright_yellow })
 
@@ -240,7 +186,7 @@ local function apply_highlights(colors)
 
     -- UI elements
     set(0, "Pmenu", { fg = colors.fg, bg = colors.bg })
-    set(0, "PmenuSel", { fg = colors.selected_text, bg = colors.selection })
+    set(0, "PmenuSel", { fg = selected_text, bg = colors.selection })
     set(0, "PmenuSbar", { bg = colors.bright_black })
     set(0, "PmenuThumb", { bg = colors.white })
     set(0, "StatusLine", { fg = colors.fg, bg = colors.bright_black })
@@ -248,7 +194,7 @@ local function apply_highlights(colors)
     set(0, "TabLine", { fg = colors.white, bg = "None" })
     set(0, "TabLineFill", { bg = "None" })
     set(0, "TabLineSel", { fg = colors.fg, bg = "None" })
-    set(0, "WildMenu", { fg = colors.selected_text, bg = colors.selection })
+    set(0, "WildMenu", { fg = selected_text, bg = colors.selection })
     set(0, "VertSplit", { fg = colors.bright_black })
     set(0, "Folded", { fg = colors.white, bg = colors.bright_black })
     set(0, "FoldColumn", { fg = colors.white, bg = colors.bg })

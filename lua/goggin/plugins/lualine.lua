@@ -21,6 +21,7 @@ return {
                         cond = lazy_status.has_updates,
                         color = { fg = "#ff9e64" },
                     },
+                    { "codex_complete" },
                     { "filetype" },
                 },
             },
