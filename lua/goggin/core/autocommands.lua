@@ -4,6 +4,13 @@ vim.api.nvim_create_autocmd({ "BufRead", "BufNewFile" }, {
 })
 
 vim.api.nvim_create_autocmd("FileType", {
+    pattern = { "json", "jsonc" },
+    callback = function()
+        vim.wo.conceallevel = 0
+    end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
     pattern = "markdown",
     callback = function(event)
         local markdown = require("goggin.core.markdown")
