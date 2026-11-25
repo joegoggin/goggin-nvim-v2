@@ -26,6 +26,9 @@ return {
             formatting.leptosfmt.with({
                 command = "leptosfmt",
                 args = { "--stdin", "--rustfmt" },
+                runtime_condition = function(params)
+                    return not require("goggin.core.formatting").prefer_proxy(params.bufnr)
+                end,
             }),
         }
 

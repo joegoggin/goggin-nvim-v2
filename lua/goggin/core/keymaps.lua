@@ -3,7 +3,10 @@ local keymap = vim.keymap.set
 -- Save File --
 
 -- -- Normal Mode -- --
-keymap("n", "<c-s>", "<cmd>lua vim.lsp.buf.format()<cr><cmd>w!<cr>", {
+keymap("n", "<c-s>", function()
+    require("goggin.core.formatting").format()
+    vim.cmd("write!")
+end, {
     desc = "Save File",
 })
 

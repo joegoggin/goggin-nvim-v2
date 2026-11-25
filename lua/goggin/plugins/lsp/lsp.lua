@@ -82,10 +82,23 @@ return {
         })
 
         vim.lsp.config("rust_analyzer", {
+            cmd = { vim.fn.expand("~/.cargo/bin/leptatui-lsp") },
+            cmd_env = {
+                RUST_ANALYZER = vim.fn.expand("~/.cargo/bin/rust-analyzer"),
+            },
             settings = {
                 ["rust-analyzer"] = {
+                    rustfmt = {
+                        overrideCommand = { "leptosfmt", "--stdin", "--rustfmt" },
+                    },
+                    procMacro = {
+                        enable = true,
+                    },
                     cargo = {
                         features = "all",
+                        buildScripts = {
+                            enable = true,
+                        },
                     },
                     check = {
                         features = "all",
